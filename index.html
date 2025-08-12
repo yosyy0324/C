@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>鎌戸炭太郎の戦闘RPG</title>
+<style>
+  body { background: #000; color: #eee; font-family: "Yu Gothic UI", sans-serif; margin:0; padding:20px; }
+  #story { height: 280px; overflow-y: auto; border: 1px solid #666; padding: 10px; background: #111; font-size: 18px; line-height: 1.5em; white-space: pre-wrap; }
+  #buttons { margin-top: 15px; }
+  button { font-size: 16px; padding: 8px 16px; margin-right: 8px; margin-bottom: 8px; }
+  #combatLog { margin-top: 15px; height: 180px; background: #222; padding: 10px; overflow-y: auto; font-size: 16px; white-space: pre-wrap; }
+  #equip { margin-top: 15px; background:#222; padding:10px; font-size:16px; }
+  #commandButtons { margin-top: 10px; }
+  #commandButtons button { width: 90px; }
+</style>
+</head>
+<body>
+
+<h2>鎌戸炭太郎の戦闘RPG</h2>
+
+<div id="story"></div>
+
+<div id="buttons">
+  <button id="btnNextBattle">次の戦闘へ</button>
+  <button id="btnShop" disabled>商店（準備中）</button>
+  <button id="btnTraining" disabled>格闘鍛錬（準備中）</button>
+  <button id="btnMountainLearn" disabled>山の会得（準備中）</button>
+  <button id="btnEquip" disabled>装備編成（準備中）</button>
+</div>
+
+<div id="combatLog"></div>
+
+<div id="equip">
+  <strong>装備状況</strong><br>
+  炭太郎の刀：<span id="katanaStatus">初期の刀</span><br>
+  眠子の刀：<span id="nemuriKatanaStatus">初期の刀</span><br>
+  <br>
+  <strong>ステータス</strong><br>
+  炭太郎 Lv:<span id="levelKanta">1</span> HP:<span id="hpKanta">100</span> 攻撃力:<span id="atkKanta">15</span> MP:<span id="mpKanta">50</span><br>
+  眠子 Lv:<span id="levelNemuri">1</span> HP:<span id="hpNemuri">100</span> 攻撃力:<span id="atkNemuri">15</span> MP:<span id="mpNemuri">50</span>
+</div>
+
+<div id="commandButtons" style="display:none;">
+  <button data-cmd="attack">殴り</button>
+  <button data-cmd="kick">蹴り</button>
+  <button data-cmd="defense">防御</button>
+  <button data-cmd="skill">技</button>
+  <button data-cmd="bigSkill">大技</button>
+  <button data-cmd="item">アイテム</button>
+</div>
+
+<script>
+/* --- ゲーム状態 --- */
+let gameState = {
+  storyIndex: 0,
+  battleNumber: 0,
+  inBattle: false,
+  allies: ["炭太郎", "眠子"],
+  mountainMembers: ["岩山", "炎山", "水山", "音山", "蛇山", "花山", "虫山", "毒山"],
+  mountainAlive: {
+    "岩山": true,
+    "炎山": true,
+    "水山": true,
+    "音山": true,
+    "蛇山": true,
+    "花山": true,
+    "虫山": true,
+    "毒山": true
+  },
+  equip: {
+    "炭太郎": { katana: "初期の刀" },
+    "眠子": { katana: "初期の刀" }
+  },
+  partyHP: {},
+  enemyHP: {},
+  currentTurn: 0,
+  currentAllies: [],
+  currentEnemies: [],
+  waitingForCommand: false,
+  currentPlayerIndex: 0,
+  items: {
+    "回復薬": 3
+  },
+
+  // 追加：レベル＆経験値＆ステータス管理
+  characters: {
+    "炭太郎": {
+      level: 1,
+      exp: 0,
+      hpMax: 100,
+      atk: 15,
+      mpMax: 50
+    },
+    "眠子": {
+      level: 1,
+      exp: 0,
+      hpMax: 100,
+      atk: 15,
+      mpMax: 50
+    },
+    "岩山": {
+      level: 1,
+      exp: 0,
+      hpMax: 100,
+      atk: 15,
+      mpMax: 0
+    }
+    // 他山メンバーは省略
+  },
+  expToNextLevel: function(level) {
+    // 経験値テーブル（例：レベル80までスムーズに）
+    return Math.floor(50 + level * level * 10); 
+  }
+};
+
+/* --- HTML要素 --- */
+const storyDiv = document.getElementById("story");
+const btnNextBattle = document.getElementById("btnNextBattle");
+const combatLog = document.getElementById("combatLog");
+const katanaStatus = document.getElementById("katanaStatus");
+const nemuriKatanaStatus = document.getElementById("nemuriKatanaStatus");
+const commandButtonsDiv = document.getElementById("commandButtons");
+const commandButtons = commandButtonsDiv.querySelectorAll("button");
+
+const levelKanta = document.getElementById("levelKanta");
+const hpKanta = document.getElementById("hpKanta");
+const atkKanta = document.getElementById("atkKanta");
+const mpKanta = document.getElementById("mpKanta");
+const levelNemuri = document.getElementById("levelNemuri");
+const hpNemuri = document.getElementById("hpNemuri");
+const atkNemuri = document.getElementById("atkNemuri");
+const mpNemuri = document.getElementById("mpNemuri");
+
+/* --- ストーリー本文 --- */
+const introTexts = [
+  "幼き日の鎌戸炭太郎…",
+  "家族と暮らす山里での平穏な日々は、ある夜、悪魔の襲撃によって終わりを告げた。",
+  "家は炎に包まれ、血の匂いが漂う。",
+  "倒れた家族の中で、唯一息があったのは妹の眠子だった。",
+  "だが、その姿は人ならぬ牙と瞳を宿していた——",
+  "眠子は悪魔と化しながらも、必死に兄を守ったのだ。",
+  "炭太郎は妹を人間に戻すため、そして家族を奪った悪魔を討つため、剣を手に取り、魔殺隊への道を歩み始める。",
+  "魔殺隊への入隊試験を経て、水山が仲間に加わった。",
+  "そして最初の戦いが始まる。"
+];
+
+// 水山会話＆加入演出
+const waterMountainTalk = [
+  "炭太郎: 「水山、ここで力を貸してくれ！」",
+  "水山: 「任せろ、炭太郎。俺がついている！」",
+  "水山は一時的に仲間に加わった。"
+];
+
+// 十二魔月 下魔の六「影縫 桔梗」登場
+const demonMoonTalks = {
+  "下魔六": [
+    "暗闇から影が現れる……",
+    "影縫 桔梗: 「ここまで来たか、魔殺隊の小僧ども」",
+    "影縫 桔梗: 「命を絶つのは俺の役目だ！」"
+  ],
+  "下魔五": [
+    "闇の中に現れたのは朧月 夜叉……",
+    "朧月 夜叉: 「貴様らの命、ここで終わりだ！」"
+  ],
+};
+
+// 山死亡時炎山シナリオ
+const enzanDeathStory = [
+  "炎山は深く息を吐き、地面に膝をついた。",
+  "炎山: 「この刀を…お前に託す。」",
+  "炎山の刀「炎山皇刀」を受け取った。これは最強レベルの刀だ。",
+  "炭太郎は静かに刀を握りしめ、炎山の意志を胸に戦い続ける。"
+];
+
+/* --- ユーティリティ関数 --- */
+function appendStoryText(text) {
+  storyDiv.textContent += text + "\n\n";
+  storyDiv.scrollTop = storyDiv.scrollHeight;
+}
+
+function clearStory() {
+  storyDiv.textContent = "";
+}
+
+function appendCombatLog(text) {
+  combatLog.textContent += text + "\n";
+  combatLog.scrollTop = combatLog.scrollHeight;
+}
+
+function clearCombatLog() {
+  combatLog.textContent = "";
+}
+
+function updateEquipUI() {
+  katanaStatus.textContent = gameState.equip["炭太郎"].katana;
+  nemuriKatanaStatus.textContent = gameState.equip["眠子"].katana;
+
+  // ステータス更新
+  const kanta = gameState.characters["炭太郎"];
+  const nemuri = gameState.characters["眠子"];
+
+  levelKanta.textContent = kanta.level;
+  hpKanta.textContent = kanta.hpMax;
+  atkKanta.textContent = kanta.atk;
+  mpKanta.textContent = kanta.mpMax;
+
+  levelNemuri.textContent = nemuri.level;
+  hpNemuri.textContent = nemuri.hpMax;
+  atkNemuri.textContent = nemuri.atk;
+  mpNemuri.textContent = nemuri.mpMax;
+}
+
+/* --- ストーリー進行 --- */
+function proceedStory() {
+  if (gameState.inBattle) return;
+
+  switch (gameState.storyIndex) {
+    case 0:
+      clearStory();
+      playStoryTexts(introTexts, () => {
+        gameState.storyIndex++;
+        btnNextBattle.disabled = false;
+      });
+      break;
+
+    case 1:
+      // 水山加入戦闘開始
+      clearStory();
+      playStoryTexts(waterMountainTalk, () => {
+        startBattle(1);
+      });
+      gameState.storyIndex++;
+      break;
+
+    case 2:
+      // 十二魔月 下魔六戦闘開始
+      clearStory();
+      playStoryTexts(demonMoonTalks["下魔六"], () => {
+        startBattle(2);
+      });
+      gameState.storyIndex++;
+      break;
+
+    default:
+      appendStoryText("ストーリーはここまで。次の更新をお待ちください。");
+      btnNextBattle.disabled = true;
+      break;
+  }
+}
+
+/* --- 戦闘処理 --- */
+function startBattle(number) {
+  gameState.inBattle = true;
+  gameState.battleNumber = number;
+
+  gameState.currentAllies = ["炭太郎", "眠子"];
+  if (number === 1) {
+    gameState.currentAllies.push("水山");
+  } else if (number === 2) {
+    // 十二魔月戦は敵1体に加え味方1人山をつける処理（仮で岩山）
+    if (gameState.mountainAlive["岩山"]) {
+      gameState.currentAllies.push("岩山");
+    }
+  }
+
+  // 味方HP初期化
+  gameState.partyHP = {};
+  gameState.currentAllies.forEach(chara => {
+    const charaData = gameState.characters[chara];
+    gameState.partyHP[chara] = charaData ? charaData.hpMax : 100;
+  });
+
+  // 敵HP初期化＆設定
+  if (number === 1) {
+    gameState.currentEnemies = ["C級悪魔1", "C級悪魔2", "A級悪魔1"];
+    gameState.enemyHP = { "C級悪魔1": 80, "C級悪魔2": 80, "A級悪魔1": 120 };
+  } else if (number === 2) {
+    gameState.currentEnemies = ["影縫 桔梗"];
+    gameState.enemyHP = { "影縫 桔梗": 300 };
+  } else {
+    gameState.currentEnemies = [];
+    gameState.enemyHP = {};
+  }
+
+  clearCombatLog();
+  appendCombatLog(`戦闘開始！ 味方: ${gameState.currentAllies.join(", ")} 敵: ${gameState.currentEnemies.join(", ")}`);
+
+  gameState.currentPlayerIndex = 0;
+  gameState.waitingForCommand = true;
+  showCommandButtons(true);
+
+  nextTurn();
+}
+
+function nextTurn() {
+  if (!gameState.inBattle) return;
+
+  // 勝敗判定
+  if (Object.values(gameState.enemyHP).every(hp => hp <= 0)) {
+    appendCombatLog("敵を全て倒した！");
+    gameState.inBattle = false;
+    showCommandButtons(false);
+
+    // 戦闘勝利時の経験値獲得処理
+    gainExperience();
+
+    btnNextBattle.disabled = false;
+    return;
+  }
+  if (Object.values(gameState.partyHP).every(hp => hp <= 0)) {
+    appendCombatLog("味方が全滅した…");
+    gameState.inBattle = false;
+    showCommandButtons(false);
+    btnNextBattle.disabled = false;
+    return;
+  }
+
+  // 味方ターン（順番にコマンド入力待ち）
+  if (gameState.currentPlayerIndex >= gameState.currentAllies.length) {
+    // 敵のターン
+    enemyTurn();
+  } else {
+    // プレイヤーコマンド待ち
+    let player = gameState.currentAllies[gameState.currentPlayerIndex];
+    if(gameState.partyHP[player] <= 0){
+      // 倒れてたらスキップ
+      gameState.currentPlayerIndex++;
+      setTimeout(nextTurn, 300);
+      return;
+    }
+    appendCombatLog(`${player}のターン。コマンドを選択してください。`);
+    gameState.waitingForCommand = true;
+    showCommandButtons(true);
+  }
+}
+
+function showCommandButtons(show) {
+  commandButtonsDiv.style.display = show ? "block" : "none";
+}
+
+/* --- コマンド処理 --- */
+commandButtons.forEach(button => {
+  button.addEventListener("click", () => {
+    if (!gameState.waitingForCommand) return;
+    gameState.waitingForCommand = false;
+
+    const cmd = button.dataset.cmd;
+    const player = gameState.currentAllies[gameState.currentPlayerIndex];
+
+    if (cmd === "item") {
+      useItem(player);
+    } else {
+      performAction(player, cmd);
+    }
+  });
+});
+
+function performAction(player, cmd) {
+  // 敵をランダムに1体選ぶ
+  const aliveEnemies = gameState.currentEnemies.filter(e => gameState.enemyHP[e] > 0);
+  if (aliveEnemies.length === 0) return;
+
+  const target = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
+
+  // 攻撃力を参照してダメージ計算
+  let attacker = gameState.characters[player];
+  if(!attacker) attacker = { atk: 15 }; // デフォルト
+
+  let baseDamage = 10;
+  let skillDamage = 25;
+  let bigSkillDamage = 50;
+  let damage = 0;
+  let resultText = "";
+
+  switch (cmd) {
+    case "attack":
+      damage = Math.floor((baseDamage + Math.random() * 5) * (attacker.atk / 15));
+      resultText = `${player}の殴り！${target}に${damage}のダメージ！`;
+      break;
+    case "kick":
+      damage = Math.floor((baseDamage + 5 + Math.random() * 5) * (attacker.atk / 15));
+      resultText = `${player}の蹴り！${target}に${damage}のダメージ！`;
+      break;
+    case "defense":
+      damage = 0;
+      resultText = `${player}は防御の構え！ダメージ軽減！`;
+      break;
+    case "skill":
+      damage = Math.floor((skillDamage + Math.random() * 10) * (attacker.atk / 15));
+      resultText = `${player}の技！${target}に${damage}のダメージ！`;
+      break;
+    case "bigSkill":
+      damage = Math.floor((bigSkillDamage + Math.random() * 15) * (attacker.atk / 15));
+      resultText = `${player}の大技発動！カットイン＆派手なエフェクト！${target}に${damage}の大ダメージ！`;
+      break;
+  }
+
+  if (cmd !== "defense") {
+    gameState.enemyHP[target] -= damage;
+    if (gameState.enemyHP[target] < 0) gameState.enemyHP[target] = 0;
+  }
+
+  appendCombatLog(resultText);
+
+  gameState.currentPlayerIndex++;
+  setTimeout(nextTurn, 1200);
+}
+
+function useItem(player) {
+  if (gameState.items["回復薬"] > 0) {
+    gameState.items["回復薬"]--;
+    gameState.partyHP[player] += 30;
+    if (gameState.partyHP[player] > gameState.characters[player].hpMax) gameState.partyHP[player] = gameState.characters[player].hpMax;
+    appendCombatLog(`${player}は回復薬を使いHPを回復した。残り: ${gameState.items["回復薬"]}`);
+  } else {
+    appendCombatLog("回復薬がない！");
+  }
+  gameState.currentPlayerIndex++;
+  setTimeout(nextTurn, 1000);
+}
+
+/* --- 敵ターン --- */
+function enemyTurn() {
+  appendCombatLog("敵のターン！");
+  const aliveEnemies = gameState.currentEnemies.filter(e => gameState.enemyHP[e] > 0);
+  const aliveAllies = gameState.currentAllies.filter(a => gameState.partyHP[a] > 0);
+
+  if (aliveEnemies.length === 0 || aliveAllies.length === 0) {
+    nextTurn();
+    return;
+  }
+
+  // 敵がランダムで攻撃
+  const enemy = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
+  const target = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
+
+  let damage = 15 + Math.floor(Math.random() * 10);
+  gameState.partyHP[target] -= damage;
+  if (gameState.partyHP[target] < 0) gameState.partyHP[target] = 0;
+  appendCombatLog(`${enemy}の攻撃！${target}に${damage}のダメージ！`);
+
+  // もし山メンバーが倒れたら死亡処理（岩山以外は3割で死亡判定）
+  if (gameState.mountainMembers.includes(target) && gameState.partyHP[target] <= 0 && gameState.mountainAlive[target]) {
+    if (target === "岩山") {
+      appendCombatLog("岩山は不屈の精神で倒れない！");
+      gameState.partyHP[target] = 1; // 倒れない
+    } else {
+      // 3割で死亡
+      if (Math.random() < 0.3) {
+        gameState.mountainAlive[target] = false;
+        appendCombatLog(`${target}は戦いで命を落とした…`);
+        if (target === "炎山") {
+          playStoryTexts(enzanDeathStory, () => {
+            gameState.equip["炭太郎"].katana = "炎山皇刀";
+            updateEquipUI();
+            appendStoryText("炎山の意志を受け継ぎ、炭太郎は新たな力を得た。");
+          });
+        } else {
+          appendStoryText(`${target}の死を悼み、仲間たちは静かに戦いを誓った。`);
+        }
+      } else {
+        appendCombatLog(`${target}は倒れたが命は取り留めた。`);
+      }
+    }
+  }
+
+  setTimeout(() => {
+    gameState.currentPlayerIndex = 0;
+    nextTurn();
+  }, 1200);
+}
+
+/* --- 経験値獲得＆レベルアップ処理 --- */
+function gainExperience() {
+  // 敵ごとに経験値設定（例）
+  let totalExp = 0;
+  gameState.currentEnemies.forEach(enemy => {
+    if (enemy.includes("C級")) totalExp += 10;
+    else if (enemy.includes("A級")) totalExp += 20;
+    else if (enemy === "影縫 桔梗") totalExp += 100;
+  });
+
+  // 炭太郎と眠子に付与
+  ["炭太郎", "眠子"].forEach(name => {
+    if (!gameState.characters[name]) return;
+    let chara = gameState.characters[name];
+    chara.exp += totalExp;
+
+    // レベルアップ判定ループ（経験値があふれた場合も対応）
+    while(chara.exp >= gameState.expToNextLevel(chara.level) && chara.level < 80) {
+      chara.exp -= gameState.expToNextLevel(chara.level);
+      chara.level++;
+      levelUpCharacter(chara, name);
+    }
+  });
+
+  updateEquipUI();
+}
+
+function levelUpCharacter(chara, name) {
+  // ステータス3%アップ（切り上げ）
+  chara.hpMax = Math.ceil(chara.hpMax * 1.03);
+  chara.atk = Math.ceil(chara.atk * 1.03);
+  chara.mpMax = Math.ceil(chara.mpMax * 1.03);
+
+  // 現在HPも最大に回復
+  gameState.partyHP[name] = chara.hpMax;
+
+  appendStoryText(`${name}はレベルアップ！ レベル${chara.level}に到達した！`);
+  appendStoryText(`HP、攻撃力、MPが3%アップ！`);
+  // UI更新はgainExperience内で行う
+}
+
+/* --- テキストを一定間隔で順次表示 --- */
+function playStoryTexts(texts, callback) {
+  clearStory();
+  let idx = 0;
+  btnNextBattle.disabled = true;
+
+  function nextText() {
+    if (idx < texts.length) {
+      appendStoryText(texts[idx]);
+      idx++;
+      setTimeout(nextText, 1800);
+    } else {
+      btnNextBattle.disabled = false;
+      if (callback) callback();
+    }
+  }
+  nextText();
+}
+
+/* --- ボタンイベント --- */
+btnNextBattle.addEventListener("click", () => {
+  if (!gameState.inBattle) {
+    proceedStory();
+  }
+});
+
+/* --- 初期表示 --- */
+appendStoryText("ゲーム開始。次へを押してストーリーを進めよう。");
+updateEquipUI();
+
+</script>
+</body>
+</html>
